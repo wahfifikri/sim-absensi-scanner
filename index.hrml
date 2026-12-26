@@ -1,0 +1,192 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner QR - SIM Absensi</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      color: #172033;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: 30px auto;
+      padding: 24px;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 5px 20px #0001;
+    }
+
+    h2 { margin-top: 0; }
+
+    #reader {
+      width: 100%;
+      margin: 20px auto;
+    }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      margin-top: 10px;
+      border: 0;
+      border-radius: 9px;
+      background: #2563eb;
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.stop { background: #dc2626; }
+
+    .status {
+      margin-top: 15px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #eff6ff;
+      overflow-wrap: anywhere;
+    }
+
+    .success { background: #dcfce7; color: #166534; }
+    .error { background: #fee2e2; color: #991b1b; }
+
+    input {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h2>Scanner QR Code</h2>
+    <p>Arahkan kamera ke QR Code kartu siswa.</p>
+
+    <div id="reader"></div>
+
+    <button onclick="startScanner()">Mulai Kamera</button>
+    <button class="stop" onclick="stopScanner()">Hentikan Kamera</button>
+
+    <div id="status" class="status">
+      Scanner siap digunakan.
+    </div>
+
+    <hr style="margin:25px 0">
+
+    <h3>Input ID Manual</h3>
+    <input id="manualId" placeholder="Masukkan ID siswa">
+    <button onclick="sendResult(document.getElementById('manualId').value)">
+      Kirim ID Siswa
+    </button>
+  </div>
+
+<script>
+  let scanner = null;
+  let processing = false;
+
+  function showStatus(message, type = '') {
+    const el = document.getElementById('status');
+    el.className = 'status ' + type;
+    el.textContent = message;
+  }
+
+  async function startScanner() {
+    try {
+      if (!navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Browser tidak mendukung akses kamera.');
+      }
+
+      await stopScanner();
+
+      scanner = new Html5Qrcode('reader');
+
+      await scanner.start(
+        { facingMode: 'environment' },
+        {
+          fps: 10,
+          qrbox: { width: 230, height: 230 }
+        },
+        async function(decodedText) {
+          if (processing) return;
+
+          processing = true;
+          await stopScanner();
+
+          sendResult(decodedText);
+        }
+      );
+
+      showStatus('Kamera aktif. Silakan scan QR siswa.');
+
+    } catch (error) {
+      showStatus('Gagal membuka kamera: ' + error.message, 'error');
+      console.error(error);
+    }
+  }
+
+  async function stopScanner() {
+    if (scanner) {
+      try {
+        if (scanner.isScanning) {
+          await scanner.stop();
+        }
+        scanner.clear();
+      } catch (error) {
+        console.log(error);
+      }
+      scanner = null;
+    }
+  }
+
+  function sendResult(value) {
+    const id = String(value || '')
+      .replace(/^ABSENSI:/i, '')
+      .trim();
+
+    if (!id) {
+      showStatus('ID siswa kosong.', 'error');
+      processing = false;
+      return;
+    }
+
+    document.getElementById('manualId').value = id;
+
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({
+        type: 'SIM_ABSENSI_QR',
+        studentId: id
+      }, '*');
+
+      showStatus(
+        'QR berhasil dibaca. ID siswa: ' + id +
+        '. Hasil dikirim ke tab SIM Absensi.',
+        'success'
+      );
+    } else {
+      showStatus(
+        'QR berhasil dibaca. ID siswa: ' + id +
+        '. Buka scanner melalui tombol Scan QR di SIM Absensi.',
+        'success'
+      );
+    }
+
+    processing = false;
+  }
+</script>
+</body>
+</html>
